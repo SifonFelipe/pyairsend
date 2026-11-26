@@ -1,5 +1,6 @@
 import asyncio
 import sys
+import logging
 
 from PySide6.QtCore import Signal, Slot, QObject
 from PySide6.QtWidgets import (
@@ -21,6 +22,8 @@ from pyairsend.connection.server import PeerServer, ServerStatus
 SERVER_HOST = "0.0.0.0"  # Listen on all available interfaces
 SERVER_PORT = 12345
 SHUTDOWN_TIMEOUT = 2.0  # seconds to wait for open connections on close
+
+logger = logging.getLogger(__name__)
 
 
 class StatusOptions:
@@ -64,7 +67,7 @@ class MainWindow(QMainWindow):
                 await asyncio.wait_for(self.server.stop(), timeout=SHUTDOWN_TIMEOUT)
 
         except (TimeoutError, OSError) as error:
-            print(f"Error during shutdown: {error}")
+            logger.error("Error during shutdown: %s", str(error))
 
         finally:
             self._shutdown_done = True
@@ -125,15 +128,20 @@ class MainWindow(QMainWindow):
 
     async def _init_server(self):
         """ Initialize the server for receiving connections. """
+        logger.debug("Starting server...")
+
         self.server = PeerServer(SERVER_HOST, SERVER_PORT)
 
         try:
             await self.server.start()
+
         except OSError as error:
             self.status_signal.update_status.emit(f"Error starting server: {error}")
+            logger.error(f"Error starting server: {error}")
             return
 
         self.status_signal.update_status.emit(StatusOptions.SERVER_RUNNING)
+        logger.info("Server running on %s:%d", SERVER_HOST, SERVER_PORT)
 
     def __init__(self):
         super().__init__()
@@ -159,6 +167,8 @@ class MainWindow(QMainWindow):
 
 
 def run_app():
+    logger.info("Starting PyAirSend application...")
+
     app = QApplication(sys.argv)
 
     loop = QEventLoop(app)

@@ -1,5 +1,6 @@
 """Message-oriented I/O for connected sockets."""
 import asyncio
+import logging
 
 from pyairsend.protocol.messages import (
     MessageType,
@@ -13,9 +14,13 @@ from pyairsend.protocol.codec import (
     Decoder,
 )
 
+logger = logging.getLogger(__name__)
+
 
 async def receive_message(reader: asyncio.StreamReader):
     """ receive a message from the client socket """
+    logger.debug("Waiting to receive message from peer...")
+
     # receive message_type
     message_type_byte = await reader.readexactly(1)
     message_type = Decoder.decode_message_type(message_type_byte)
@@ -25,6 +30,8 @@ async def receive_message(reader: asyncio.StreamReader):
 
     # receive the rest of the header
     remaining_header = await reader.readexactly(header.size_after_message_type())
+
+    logger.debug("Received message of type %s from peer.", message_type.name)
 
     # decode according to message type
     if message_type == MessageType.FILE_CHUNK:
@@ -54,6 +61,8 @@ async def receive_message(reader: asyncio.StreamReader):
 
 async def send_control(writer: asyncio.StreamWriter, message_type: MessageType, message: str):
     """ send a control message to the client socket """
+    logger.debug("Sending control message of type %s to peer.", message_type.name)
+
     encoded = Encoder.encode_control(message_type, message)
 
     writer.write(encoded)
@@ -62,6 +71,8 @@ async def send_control(writer: asyncio.StreamWriter, message_type: MessageType, 
 
 async def send_chunk(writer: asyncio.StreamWriter, chunk_number: int, payload: bytes):
     """ send a chunk message to the client socket """
+    logger.debug("Sending chunk number %d to peer.", chunk_number)
+
     encoded = Encoder.encode_chunk(chunk_number, payload)
 
     writer.write(encoded)

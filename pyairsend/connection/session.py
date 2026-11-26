@@ -1,5 +1,6 @@
 # PeerSession stuff, connect, disconnect, status, etc.
 import asyncio
+import logging
 from enum import StrEnum
 
 from pyairsend.transport.socket_io import receive_message, send_control
@@ -46,7 +47,9 @@ class InvalidMessageType(PeerSessionError):
     pass
 
 
+logger = logging.getLogger(__name__)
 # TODO: FileReceiver and FileSender
+
 
 class PeerSession:
     """
@@ -66,6 +69,8 @@ class PeerSession:
     def from_streams(cls, reader, writer):
         """ Create a PeerSession from existing streams. """
         peername = writer.get_extra_info('peername')
+        logger.debug("Creating PeerSession from streams with peername: %s", peername)
+
         if peername is None:
             raise ValueError("Cannot determine peer address and port from streams.")
 
@@ -75,6 +80,8 @@ class PeerSession:
         session.reader = reader
         session.writer = writer
         session.current_status = ConnectionStatus.CONNECTED
+
+        logger.info("PeerSession created for %s:%d", peer_address, peer_port)
         return session
 
     @property
@@ -92,16 +99,35 @@ class PeerSession:
 
     async def close(self):
         """ closes the session and cleans up resources """
-        if self.writer is not None:
-            self.writer.close()
-            await self.writer.wait_closed()
+        if self.current_status == ConnectionStatus.DISCONNECTED and self.writer is None:
+            return  # Already closed
 
-        self.reader = None
-        self.writer = None
-        self.current_status = ConnectionStatus.DISCONNECTED
+        logger.debug("Closing PeerSession with %s:%d", self.peer_address, self.peer_port)
+
+        try:
+            if self.writer is not None:
+                if not self.writer.is_closing():
+                    self.writer.close()
+
+                await self.writer.wait_closed()
+
+        except OSError as exc:
+            logger.debug(
+                "Socket error while closing PeerSession with %s:%d: %s",
+                self.peer_address, self.peer_port, str(exc)
+            )
+
+        finally:
+            self.reader = None
+            self.writer = None
+            self.current_status = ConnectionStatus.DISCONNECTED
+
+            logger.info("PeerSession with %s:%d closed", self.peer_address, self.peer_port)
 
     async def connect(self):
         """ Establishes a connection to the peer. """
+        logger.debug("Attempting to connect to peer at %s:%d", self.peer_address, self.peer_port)
+
         if self.current_status in CONNECTED_STATUSES:
             return  # Already connected
 
@@ -115,12 +141,18 @@ class PeerSession:
 
             self.current_status = ConnectionStatus.CONNECTED
 
-        except Exception:
+        except (OSError, TimeoutError) as err:
             await self.close()  # Ensure resources are cleaned up
-            raise
+            raise PeerIsNotAvailable(
+                f"Could not connect to peer at {self.peer_address}:{self.peer_port}"
+            ) from err
+
+        logger.info("Connected to peer at %s:%d", self.peer_address, self.peer_port)
 
     async def send_handshake(self):
         """ Send a handshake message to the peer and await response. """
+        logger.debug("Sending handshake to peer at %s:%d", self.peer_address, self.peer_port)
+
         self.assure_connected()
 
         # Send a HELLO message to the peer, await response
@@ -140,6 +172,11 @@ class PeerSession:
             self.current_status = ConnectionStatus.CONNECTED
             raise InvalidMessageType("Unexpected message type received during handshake.")
 
+        logger.info(
+            "Handshake completed with peer at %s:%d, session is ready.",
+            self.peer_address, self.peer_port
+        )
+
     async def answer_handshake(self, *, accept):
         """ answers to handshake request from peer, either accept or reject """
         self.assure_connected()
@@ -156,6 +193,13 @@ class PeerSession:
             self.current_status = ConnectionStatus.CONNECTED
             raise
 
+        logger.info(
+            "Handshake %s with peer at %s:%d, session is %s.",
+            "accepted" if accept else "rejected",
+            self.peer_address, self.peer_port,
+            self.current_status.value
+        )
+
         return self.current_status == ConnectionStatus.READY
 
     async def accept_handshake(self):
@@ -168,6 +212,7 @@ class PeerSession:
 
     async def receive_handshake(self):
         """ wait for and validate a HELLO sent by the connected peer """
+        logger.debug("Waiting for handshake from peer at %s:%d", self.peer_address, self.peer_port)
         self.assure_connected()
 
         # Wait for a HELLO message from the peer
@@ -177,6 +222,11 @@ class PeerSession:
             raise InvalidMessageType("Expected HELLO message from peer.")
 
         self.current_status = ConnectionStatus.NEGOTIATING
+
+        logger.info(
+            "Received handshake from peer at %s:%d, session is negotiating.",
+            self.peer_address, self.peer_port
+        )
 
     async def receive_message(self):
         """ Receive a message from the peer. """

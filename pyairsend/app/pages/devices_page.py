@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QLabel,
@@ -8,6 +9,9 @@ from qasync import asyncSlot
 
 from pyairsend.app.styling import TOP, LEFT
 from pyairsend.connection.session import PeerSession, PeerSessionError
+
+
+logger = logging.getLogger(__name__)
 
 
 class DevicesPage(QWidget):
@@ -72,16 +76,24 @@ class DevicesPage(QWidget):
             self.add_device_status.setText(str(error))
             return
 
-        self.add_device_status.setText(f"Connecting to {ip}:{port}...")
+        device_status = f"Connecting to {ip}:{port}..."
+
+        self.add_device_status.setText(device_status)
+        logger.info(device_status)
+
         self.add_device_button.setEnabled(False)  # avoid double clicks while connecting
 
         device_session = PeerSession(ip, port)
 
         try:
+            logger.info("Attempting to connect to device at %s:%d", ip, port)
+
             await device_session.connect()  # Attempt to connect to the device
             await asyncio.wait_for(device_session.send_handshake(), timeout=5.0)
 
         except (OSError, TimeoutError, asyncio.IncompleteReadError, PeerSessionError) as error:
+            logger.error("Failed to connect to device at %s:%d: %s", ip, port, str(error))
+
             await device_session.close()
             self.add_device_status.setText(f"Could not add {ip}:{port}: {error or type(error).__name__}")
             return
@@ -95,12 +107,17 @@ class DevicesPage(QWidget):
             await previous.close()
 
         self.sessions[device_session.address] = device_session
-        self.add_device_status.setText(f"Connected to {ip}:{port}")
+
+        device_status = f"Connected to {ip}:{port}"
+        logger.info(device_status)
+        self.add_device_status.setText(device_status)
 
     async def close_sessions(self):
         """ Close every open session, used when the app quits. """
         sessions = list(self.sessions.values())
         self.sessions.clear()
+
+        logger.info("Closing %d device sessions...", len(sessions))
 
         for session in sessions:
             try:
