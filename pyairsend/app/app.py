@@ -128,8 +128,6 @@ class MainWindow(QMainWindow):
 
     async def _init_server(self):
         """ Initialize the server for receiving connections. """
-        logger.debug("Starting server...")
-
         self.server = PeerServer(SERVER_HOST, SERVER_PORT)
 
         try:
@@ -137,7 +135,7 @@ class MainWindow(QMainWindow):
 
         except OSError as error:
             self.status_signal.update_status.emit(f"Error starting server: {error}")
-            logger.error(f"Error starting server: {error}")
+            logger.error(error)
             return
 
         self.status_signal.update_status.emit(StatusOptions.SERVER_RUNNING)
@@ -167,7 +165,7 @@ class MainWindow(QMainWindow):
 
 
 def run_app():
-    logger.info("Starting PyAirSend application...")
+    logger.debug("Starting PyAirSend application...")
 
     app = QApplication(sys.argv)
 
@@ -183,6 +181,7 @@ def run_app():
     # assets_dir = Path(__file__).parent / "assets"
     # WARNING: files should not resolve outside the package directory for security reasons
 
+    logger.info("Application started. Entering event loop.")
     with loop:
         loop.run_forever()
 
